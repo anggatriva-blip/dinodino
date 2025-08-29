@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dino Run 2.5D</title>
+  <style>
+    body { margin:0; padding:0; font-family:Arial, sans-serif; background:#f0f0f0; overflow:hidden; }
+    #startScreen, #voucherScreen { position:absolute; top:0; left:0; width:100%; height:100%; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:10; }
+    #startScreen input { margin:5px; padding:10px; border-radius:8px; border:1px solid #ccc; }
+    #startScreen button, #voucherScreen button { margin-top:10px; padding:10px 20px; font-size:18px; border:none; border-radius:12px; background:#4CAF50; color:white; cursor:pointer; }
+    #voucherScreen { display:none; text-align:center; }
+    #gameCanvas { background:linear-gradient(to top,#87CEEB,#ffffff); display:none; margin:0 auto; }
+    #jumpBtn { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); padding:15px 30px; background:#ff5722; color:#fff; border:none; border-radius:20px; font-size:20px; cursor:pointer; z-index:5; }
+    #hud { position:absolute; top:10px; left:10px; font-size:16px; color:#333; background:rgba(255,255,255,0.8); padding:5px 10px; border-radius:10px; z-index:5; }
+    #coinText { position:absolute; font-size:20px; font-weight:bold; color:gold; text-shadow:1px 1px 2px #000; pointer-events:none; z-index:6; animation: floatUp 1s ease-out forwards; }
+    @keyframes floatUp { from { opacity:1; transform:translateY(0);} to { opacity:0; transform:translateY(-50px);} }
+  </style>
+</head>
+<body>
+  <div id="startScreen">
+    <h2>🏃 Dino Run 2.5D 🦖</h2>
+    <input type="text" id="playerName" placeholder="Nama">
+    <input type="text" id="playerProduct" placeholder="Produk yang pernah dibeli">
+    <button onclick="startGame()">Mulai Main</button>
+  </div>
+
+  <canvas id="gameCanvas" width="420" height="700"></canvas>
+  <button id="jumpBtn" onclick="jump()">LOMPAT</button>
+  <div id="hud">❤️: <span id="lives">3</span> | 💰: <span id="coins">0</span> | 📅 Hari: <span id="day">1</span></div>
+
+  <div id="voucherScreen">
+    <h2>🎉 Selamat <span id="playerNameVoucher"></span> 🎉</h2>
+    <p>Anda berhak mendapatkan koin sejumlah <b><span id="voucherCoins"></span></b></p>
+    <p>Koin ini bisa ditukarkan menjadi diskon harga pembelian produk berikut:</p>
+    <p><b><span id="playerProductVoucher"></span></b></p>
+    <button onclick="redeemVoucher()">TUKARKAN SEKARANG 🚀</button>
+    <p style="font-size:12px; color:red;">*Koin hangus jika tidak digunakan hari ini*</p>
+  </div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let dino = { x:50, y:600, w:50, h:50, vy:0, jumpPower:-15, grounded:true };
+let obstacles = [];
+let gameSpeed = 3;
+let gravity = 0.8;
+let lives = 3;
+let coins = 0;
+let day = parseInt(localStorage.getItem("currentDay")) || 1;
+let totalCoins = parseInt(localStorage.getItem("totalCoins")) || 0;
+let gameRunning = false;
+
+function startGame(){
+  const nameInput = document.getElementById("playerName").value.trim();
+  const productInput = document.getElementById("playerProduct").value.trim();
+
+  if(nameInput === "" || productInput === ""){
+    alert("Isi Nama dan Produk terlebih dahulu!");
+    return;
+  }
+
+  localStorage.setItem("playerName", nameInput);
+  localStorage.setItem("playerProduct", productInput);
+
+  document.getElementById("startScreen").style.display = "none";
+  document.getElementById("gameCanvas").style.display = "block";
+  document.getElementById("jumpBtn").style.display = "block";
+  document.getElementById("hud").style.display = "block";
+  gameRunning = true;
+  requestAnimationFrame(gameLoop);
+}
+
+function jump(){
+  if(dino.grounded){
+    dino.vy = dino.jumpPower;
+    dino.grounded = false;
+  }
+}
+
+window.addEventListener("keydown", e=>{ if(e.code==="Space") jump(); });
+
+function spawnObstacle(){
+  let size = Math.random()*30+30;
+  obstacles.push({ x:canvas.width, y:650-size, w:size, h:size, color:["purple","blue","orange"][Math.floor(Math.random()*3)] });
+}
+
+let frame=0; let obstaclesCleared=0;
+
+function gameLoop(){
+  if(!gameRunning) return;
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  
+  // ground
+  ctx.fillStyle="#228B22";
+  ctx.fillRect(0,650,canvas.width,50);
+
+  // dino
+  ctx.fillStyle="#32CD32";
+  ctx.fillRect(dino.x,dino.y,dino.w,dino.h);
+
+  dino.y += dino.vy;
+  dino.vy += gravity;
+  if(dino.y+ dino.h >=650){
+    dino.y=600;
+    dino.vy=0;
+    dino.grounded=true;
+  }
+
+  frame++;
+  if(frame%150===0) spawnObstacle();
+
+  for(let i=obstacles.length-1;i>=0;i--){
+    let o = obstacles[i];
+    o.x -= gameSpeed;
+    ctx.fillStyle=o.color;
+    ctx.fillRect(o.x,o.y,o.w,o.h);
+
+    // collision
+    if(dino.x < o.x+o.w && dino.x+dino.w > o.x && dino.y < o.y+o.h && dino.y+dino.h > o.y){
+      lives--;
+      document.getElementById("lives").innerText=lives;
+      obstacles.splice(i,1);
+      if(lives<=0){ gameOver(); return; }
+    }
+    else if(o.x+o.w<dino.x && !o.passed){
+      o.passed=true;
+      coins+=250;
+      totalCoins+=250;
+      obstaclesCleared++;
+      showCoinText("+250", dino.x+20, dino.y);
+      document.getElementById("coins").innerText=coins;
+      localStorage.setItem("totalCoins",totalCoins);
+
+      if(obstaclesCleared>=10){
+        nextDay();
+        return;
+      }
+    }
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+function showCoinText(text,x,y){
+  let div=document.createElement("div");
+  div.innerText=text;
+  div.id="coinText";
+  div.style.left=x+"px";
+  div.style.top=y+"px";
+  document.body.appendChild(div);
+  setTimeout(()=>div.remove(),1000);
+}
+
+function nextDay(){
+  day++;
+  if(day>7){
+    showVoucher();
+  }else{
+    localStorage.setItem("currentDay",day);
+    resetGame();
+  }
+}
+
+function showVoucher(){
+  const playerName = localStorage.getItem("playerName") || "Pemain";
+  const playerProduct = localStorage.getItem("playerProduct") || "Produk Favorit";
+  const totalCoins = localStorage.getItem("totalCoins") || 0;
+
+  document.getElementById("playerNameVoucher").innerText=playerName;
+  document.getElementById("playerProductVoucher").innerText=playerProduct;
+  document.getElementById("voucherCoins").innerText=totalCoins;
+
+  document.getElementById("gameCanvas").style.display="none";
+  document.getElementById("jumpBtn").style.display="none";
+  document.getElementById("hud").style.display="none";
+  document.getElementById("voucherScreen").style.display="flex";
+
+  // reset progress
+  localStorage.setItem("currentDay",1);
+  localStorage.setItem("totalCoins",0);
+}
+
+function redeemVoucher(){
+  alert("Voucher digunakan! Arahkan ke halaman produk.");
+}
+
+function resetGame(){
+  obstacles=[]; obstaclesCleared=0; coins=0; lives=3; frame=0;
+  document.getElementById("lives").innerText=lives;
+  document.getElementById("coins").innerText=coins;
+  document.getElementById("day").innerText=day;
+  gameRunning=true;
+  requestAnimationFrame(gameLoop);
+}
+
+function gameOver(){
+  alert("Game Over! Coba lagi.");
+  resetGame();
+}
+</script>
+</body>
+</html>
